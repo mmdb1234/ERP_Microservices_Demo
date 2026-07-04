@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  gateway:
+    build: ./gateway
+    ports:
+      - "8000:8000"
+    environment:
+      RATE_LIMIT: "60"
+      INVENTORY_URL: "http://inventory-service:8001"
+      COMMERCE_URL: "http://commerce-service:5000"
+      ORDERS_URL: "http://order-service:8002"
+    depends_on:
+      - inventory-service
+      - commerce-service
+      - order-service
+    networks:
+      - erp-network
+    volumes:
+      - ./gateway/app:/app/app  # برای توسعه
+
+  inventory-service:
+    build: ./inventory-service
+    ports:
+      - "8001:8001"
+    networks:
+      - erp-network
+    volumes:
+      - ./inventory-service/app:/app/app  # برای توسعه
+
+  commerce-service:
+    build: ./commerce-service
+    ports:
+      - "5000:5000"
+    networks:
+      - erp-network
+    volumes:
+      - ./commerce-service/src:/src  # برای توسعه
+
+  order-service:
+    build: ./order-service
+    ports:
+      - "8002:8002"
+    networks:
+      - erp-network
+    volumes:
+      - ./order-service/app:/app/app  # برای توسعه
+
+networks:
+  erp-network:
+    driver: bridge
