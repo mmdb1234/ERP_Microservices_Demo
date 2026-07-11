@@ -1,50 +1,110 @@
-version: '3.8'
+version: "3.8"
 
 services:
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    healthcheck:
+      test: ["CMD", "rabbitmqctl", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - erp-network
+
+  orchestrator-service:
+    build: ./orchestrator-service
+    ports:
+      - "8003:8003"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      inventory-service:
+        condition: service_started
+      commerce-service:
+        condition: service_started
+      order-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+    networks:
+      - erp-network
+
+  inventory-service:
+    build: ./inventory-service
+    ports:
+      - "8001:8001"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - erp-network
+
+  commerce-service:
+    build: ./commerce-service
+    ports:
+      - "5000:5000"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - erp-network
+
+  order-service:
+    build: ./order-service
+    ports:
+      - "8002:8002"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - erp-network
+
+  payment-service:
+    build: ./payment-service
+    ports:
+      - "8004:8004"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - erp-network
+
   gateway:
     build: ./gateway
     ports:
       - "8000:8000"
     environment:
       RATE_LIMIT: "60"
+      ORCHESTRATOR_URL: "http://orchestrator-service:8003"
       INVENTORY_URL: "http://inventory-service:8001"
       COMMERCE_URL: "http://commerce-service:5000"
       ORDERS_URL: "http://order-service:8002"
+      PAYMENT_URL: "http://payment-service:8004"
     depends_on:
+      - orchestrator-service
       - inventory-service
       - commerce-service
       - order-service
+      - payment-service
     networks:
       - erp-network
-    volumes:
-      - ./gateway/app:/app/app  # برای توسعه
-
-  inventory-service:
-    build: ./inventory-service
-    ports:
-      - "8001:8001"
-    networks:
-      - erp-network
-    volumes:
-      - ./inventory-service/app:/app/app  # برای توسعه
-
-  commerce-service:
-    build: ./commerce-service
-    ports:
-      - "5000:5000"
-    networks:
-      - erp-network
-    volumes:
-      - ./commerce-service/src:/src  # برای توسعه
-
-  order-service:
-    build: ./order-service
-    ports:
-      - "8002:8002"
-    networks:
-      - erp-network
-    volumes:
-      - ./order-service/app:/app/app  # برای توسعه
 
 networks:
   erp-network:

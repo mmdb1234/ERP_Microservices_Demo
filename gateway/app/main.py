@@ -17,6 +17,7 @@ SERVICE_MAP = {
     "inventory": os.getenv("INVENTORY_URL", "http://inventory-service:8001"),
     "commerce": os.getenv("COMMERCE_URL", "http://commerce-service:5000"),
     "orders": os.getenv("ORDERS_URL", "http://order-service:8002"),
+    "orchestrator": os.getenv("ORCHESTRATOR_URL", "http://orchestrator-service:8003"),
 }
 
 for name, url in SERVICE_MAP.items():
@@ -34,6 +35,35 @@ async def health():
 @app.get("/services")
 async def list_services():
     return registry.list_services()
+
+
+@app.post("/api/v1/orders")
+async def create_order(request: Request):
+    orchestrator_url = registry.get_url("orchestrator")
+    if not orchestrator_url:
+        raise HTTPException(status_code=404, detail="Orchestrator service not registered")
+
+    client_host = request.client.host if request.client else "unknown"
+    if not rate_limiter.is_allowed(client_host):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+
+    headers = dict(request.headers)
+    headers.pop("host", None)
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        try:
+            resp = await client.post(
+                f"{orchestrator_url}/api/v1/orders",
+                headers=headers,
+                content=await request.body(),
+            )
+            return Response(
+                content=resp.content,
+                status_code=resp.status_code,
+                headers=dict(resp.headers),
+            )
+        except httpx.RequestError as e:
+            raise HTTPException(status_code=502, detail=str(e))
 
 @app.api_route(
     "/{service_name}/{path:path}",
