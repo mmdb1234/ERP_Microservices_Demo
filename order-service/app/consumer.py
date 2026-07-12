@@ -1,24 +1,30 @@
 # order-service/app/consumer.py
+import logging
+
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal
 from . import models
 
+logger = logging.getLogger("erp.order.consumer")
 
-def handle_order_request(msg: dict) -> dict | None:
-    action = msg.get("action")
-    workflow_id = msg.get("workflow_id")
-    correlation_id = msg.get("correlation_id", "unknown")
 
-    print(f"[OrderConsumer] Received: action={action}, workflow={workflow_id}")
+def handle_order_request(body: dict) -> bool:
+    action = body.get("action")
+    workflow_id = body.get("workflow_id", "")
+
+    logger.info("Order request: action=%s workflow=%s", action, workflow_id)
 
     db = SessionLocal()
     try:
         if action == "create":
-            order_data = msg.get("order_data", {})
-            total = sum(item.get("total_price", 0) for item in order_data.get("items", []))
+            order_data = body.get("order_data", {})
+            total = sum(
+                item.get("total_price", 0)
+                for item in order_data.get("items", [])
+            )
             order = models.Order(
-                customer_id=order_data.get("customer_id"),
+                customer_id=order_data.get("customer_id", ""),
                 customer_name=order_data.get("customer_name", ""),
                 items=order_data.get("items", []),
                 total_amount=total,
@@ -27,25 +33,18 @@ def handle_order_request(msg: dict) -> dict | None:
             db.add(order)
             db.commit()
             db.refresh(order)
-            return {
-                "success": True,
-                "action": action,
-                "workflow_id": workflow_id,
-                "correlation_id": correlation_id,
-                "order_id": f"ORD-{order.id}",
-                "message": "Order created",
-            }
+            logger.info("Order created: ORD-%d for workflow %s", order.id, workflow_id)
+            return True
 
         elif action == "cancel":
-            order_data = msg.get("order_data", {})
-            return {
-                "success": True,
-                "action": action,
-                "workflow_id": workflow_id,
-                "correlation_id": correlation_id,
-                "message": "Order cancelled",
-            }
+            logger.info("Order cancelled for workflow %s", workflow_id)
+            return True
+
+    except Exception as e:
+        logger.exception("Order handler error: %s", e)
+        db.rollback()
+        return False
     finally:
         db.close()
 
-    return None
+    return False

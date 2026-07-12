@@ -1,47 +1,29 @@
 # payment-service/app/consumer.py
+import logging
 import random
 import time
 
+logger = logging.getLogger("erp.payment.consumer")
 
-def handle_payment_request(msg: dict) -> dict | None:
-    action = msg.get("action")
-    workflow_id = msg.get("workflow_id")
-    correlation_id = msg.get("correlation_id", "unknown")
 
-    print(f"[PaymentConsumer] Received: action={action}, workflow={workflow_id}")
+def handle_payment_request(body: dict) -> bool:
+    action = body.get("action")
+    workflow_id = body.get("workflow_id", "")
+    logger.info("Payment request: action=%s workflow=%s", action, workflow_id)
 
     if action == "charge":
         time.sleep(1)
         success = random.random() > 0.15
         if success:
-            txn_id = f"txn_{int(time.time())}_{random.randint(100, 999)}"
-            return {
-                "success": True,
-                "action": action,
-                "workflow_id": workflow_id,
-                "correlation_id": correlation_id,
-                "transaction_id": txn_id,
-                "amount": msg.get("amount"),
-                "message": "Payment processed successfully",
-            }
+            logger.info("Payment approved for workflow %s", workflow_id)
+            return True
         else:
-            return {
-                "success": False,
-                "action": action,
-                "workflow_id": workflow_id,
-                "correlation_id": correlation_id,
-                "error": "Payment failed: insufficient funds",
-            }
+            logger.warning("Payment declined for workflow %s", workflow_id)
+            return False
 
     elif action == "refund":
         time.sleep(0.5)
-        return {
-            "success": True,
-            "action": action,
-            "workflow_id": workflow_id,
-            "correlation_id": correlation_id,
-            "amount": msg.get("amount"),
-            "message": "Payment refunded successfully",
-        }
+        logger.info("Refund processed for workflow %s", workflow_id)
+        return True
 
-    return None
+    return False

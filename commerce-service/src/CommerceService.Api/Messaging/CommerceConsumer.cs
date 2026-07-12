@@ -23,15 +23,35 @@ public class CommerceConsumer : BackgroundService
         _logger = logger;
         _db = db;
         var host = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq";
-        _factory = new ConnectionFactory { HostName = host };
+        var user = Environment.GetEnvironmentVariable("RABBITMQ_USER") ?? "admin";
+        var pass = Environment.GetEnvironmentVariable("RABBITMQ_PASS") ?? "admin123";
+        _factory = new ConnectionFactory
+        {
+            HostName = host,
+            UserName = user,
+            Password = pass,
+        };
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _connection = _factory.CreateConnection();
         _channel = _connection.CreateModel();
-        _channel.QueueDeclare("commerce_requests", durable: true, exclusive: false, autoDelete: false);
-        _channel.QueueDeclare("orchestrator_responses", durable: true, exclusive: false, autoDelete: false);
+        var dlqArgs = new Dictionary<string, object>
+        {
+            { "x-dead-letter-exchange", "" },
+            { "x-dead-letter-routing-key", "orchestrator_responses.dlq" },
+        };
+        _channel.QueueDeclare("commerce_requests", durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object>
+            {
+                { "x-dead-letter-exchange", "" },
+                { "x-dead-letter-routing-key", "commerce_requests.dlq" },
+            });
+        _channel.QueueDeclare("orchestrator_responses.dlq", durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object> { { "x-message-ttl", 86400000 } });
+        _channel.QueueDeclare("orchestrator_responses", durable: true, exclusive: false, autoDelete: false,
+            arguments: dlqArgs);
 
         var consumer = new EventingBasicConsumer(_channel);
         consumer.Received += (_, ea) =>

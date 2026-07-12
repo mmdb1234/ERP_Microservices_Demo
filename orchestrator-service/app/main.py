@@ -1,10 +1,14 @@
 # orchestrator-service/app/main.py
+import os
+
 from fastapi import FastAPI
 from pydantic import BaseModel
-
-from .orchestrator import start_order_workflow
+from core.saga.orchestrator import SagaOrchestrator
 
 app = FastAPI(title="Orchestrator Service")
+
+orchestrator = SagaOrchestrator()
+orchestrator.start_consumer()
 
 
 class OrderItem(BaseModel):
@@ -32,15 +36,18 @@ async def health():
 
 @app.post("/api/v1/orders")
 async def create_order(payload: OrderRequest):
-    wf = start_order_workflow(payload.model_dump())
-    return wf
+    wf = orchestrator.start_workflow(payload.model_dump())
+    return wf.to_dict()
 
 
 @app.get("/api/v1/workflows/{workflow_id}")
 async def get_workflow(workflow_id: str):
-    from .orchestrator import _get_workflow
-
-    wf = _get_workflow(workflow_id)
+    wf = orchestrator.get_workflow(workflow_id)
     if not wf:
         return {"error": "Workflow not found"}, 404
-    return wf
+    return wf.to_dict()
+
+
+@app.get("/metrics")
+async def metrics():
+    return orchestrator.get_metrics()

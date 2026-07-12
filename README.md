@@ -55,6 +55,7 @@ docker compose up --build
 | Order | `8002` | سفارشات (FastAPI) |
 | Commerce | `5000` | بازرگانی (.NET 8) |
 | RabbitMQ | `5672` / `15672` | بروکر پیام / پنل مدیریت |
+| Redis | `6379` | Workflow state persistence |
 
 پنل مدیریت RabbitMQ: http://localhost:15672 (admin / admin123)
 
@@ -169,13 +170,25 @@ ERPDEMO/
 ├── gateway/                 # API Gateway (FastAPI)
 │   └── app/{main,rate_limiter,service_registry,docs}.py
 ├── orchestrator-service/    # Saga Coordinator (FastAPI + RabbitMQ)
-│   └── app/{main,orchestrator,messaging}.py
+│   └── app/main.py
 ├── inventory-service/       # انبارداری (FastAPI + SQLite + RabbitMQ)
-│   └── app/{main,routes,models,consumer,messaging}.py
+│   └── app/{main,routes,models,consumer}.py
 ├── order-service/           # سفارشات (FastAPI + SQLite + RabbitMQ)
-│   └── app/{main,routes,models,consumer,messaging}.py
+│   └── app/{main,routes,models,consumer}.py
 ├── payment-service/         # پرداخت Mock (FastAPI + RabbitMQ)
-│   └── app/{main,consumer,messaging}.py
+│   └── app/{main,consumer}.py
+├── core/                     # ماژول مشترک (مشترک بین همه سرویس‌ها)
+│   ├── messaging/
+│   │   ├── base.py            # BaseMessaging (connection, heartbeat, reconnection)
+│   │   ├── consumer.py        # MessageConsumer (workers, DLQ, dedup, rate limit)
+│   │   ├── producer.py        # MessageProducer (async publish, compression, tracking)
+│   │   ├── retry.py           # RetryPolicy (exponential backoff, jitter)
+│   │   ├── circuit_breaker.py # CircuitBreaker (fault tolerance, HALF_OPEN)
+│   │   └── metrics.py         # Prometheus metrics (p50/p95/p99, counters)
+│   └── saga/
+│       ├── workflow.py        # Workflow state machine + Redis persistence
+│       ├── compensation.py    # CompensationManager (idempotent rollback)
+│       └── orchestrator.py    # SagaOrchestrator (coordinates distributed tx)
 ├── commerce-service/        # بازرگانی (.NET 8 + EF Core + RabbitMQ)
 │   └── src/CommerceService.Api/
 │       ├── Controllers/ CustomersController.cs, PriceListController.cs
@@ -218,6 +231,19 @@ docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 \
 
 ---
 
+## زیرساخت پیام (Core Messaging)
+
+تمامی سرویس‌های Python از ماژول مشترک `core/messaging/` استفاده می‌کنند:
+
+| ماژول | توضیح |
+|-------|-------|
+| `base.py` | مدیریت اتصال، heartbeat (۶۰s)، reconnection با exponential backoff (۵ بار تلاش) |
+| `consumer.py` | مصرف‌کننده با ThreadPoolExecutor (تا ۱۰ worker)، Dead Letter Queue، rate limiting، dedup |
+| `producer.py` | انتشار Async با correlation tracking، compression خودکار (payload > ۱۰KB) |
+| `retry.py` | Retry policy: ۱s ← ۲s ← ۴s ← ۸s ← ۱۶s، max ۳ بار |
+| `circuit_breaker.py` | Circuit Breaker با آستانه ۵ خطا، recovery timeout ۳۰s |
+| `metrics.py` | Prometheus metrics: p50/p95/p99 latency، error rates، queue depth |
+
 ## نکات فنی
 
 - **الگوی Saga**: Orchestration-based (یک هماهنگ‌کننده مراحل را مدیریت می‌کند)
@@ -225,6 +251,9 @@ docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 \
 - **Durability**: صف‌ها با `durable=true` تعریف شده‌اند (پیام‌ها از بین نمی‌روند)
 - **Resilience**: هر سرویس مستقل است؛ خرابی یکی بقیه را متوقف نمی‌کند
 - **Compensation**: برای هر مرحله یک عملیات معکوس تعریف شده است
+- **Idempotency**: جبران‌سازی‌ها با deduplication چندین بار اجرا نمی‌شوند
+- **Metrics**: هر سرویس metrics پایشی برای تعداد پیام‌ها، خطاها و latency دارد
+- **Redis**: برای persistence workflow state (اختیاری — در صورت نبود، in-memory کار می‌کند)
 
 ---
 
@@ -233,4 +262,5 @@ docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 \
 - Python 3.12, FastAPI, SQLAlchemy, Pika (RabbitMQ)
 - C# / .NET 8, ASP.NET Core, EF Core, RabbitMQ.Client
 - RabbitMQ 3.12
+- Redis 7
 - Docker & Docker Compose

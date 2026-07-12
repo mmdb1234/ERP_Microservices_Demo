@@ -18,23 +18,34 @@ services:
     networks:
       - erp-network
 
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - erp-network
+
   orchestrator-service:
     build: ./orchestrator-service
     ports:
       - "8003:8003"
     environment:
       RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
+      OTEL_SERVICE_NAME: orchestrator
     depends_on:
       rabbitmq:
         condition: service_healthy
-      inventory-service:
-        condition: service_started
-      commerce-service:
-        condition: service_started
-      order-service:
-        condition: service_started
-      payment-service:
-        condition: service_started
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./core:/app/core
     networks:
       - erp-network
 
@@ -47,18 +58,22 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - ./core:/app/core
     networks:
       - erp-network
 
-  commerce-service:
-    build: ./commerce-service
+  payment-service:
+    build: ./payment-service
     ports:
-      - "5000:5000"
+      - "8004:8004"
     environment:
       RABBITMQ_HOST: rabbitmq
     depends_on:
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - ./core:/app/core
     networks:
       - erp-network
 
@@ -71,13 +86,15 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - ./core:/app/core
     networks:
       - erp-network
 
-  payment-service:
-    build: ./payment-service
+  commerce-service:
+    build: ./commerce-service
     ports:
-      - "8004:8004"
+      - "5000:5000"
     environment:
       RABBITMQ_HOST: rabbitmq
     depends_on:
@@ -96,7 +113,6 @@ services:
       INVENTORY_URL: "http://inventory-service:8001"
       COMMERCE_URL: "http://commerce-service:5000"
       ORDERS_URL: "http://order-service:8002"
-      PAYMENT_URL: "http://payment-service:8004"
     depends_on:
       - orchestrator-service
       - inventory-service

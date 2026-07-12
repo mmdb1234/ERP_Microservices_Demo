@@ -1,8 +1,9 @@
 # inventory-service/app/main.py
 from fastapi import FastAPI
+from core.messaging.consumer import MessageConsumer, ConsumerConfig
+from core.messaging.retry import FAST_RETRY
 from .database import Base, engine
 from .routes import router
-from .messaging import MessageConsumer
 from .consumer import handle_inventory_request
 
 Base.metadata.create_all(bind=engine)
@@ -10,7 +11,14 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title="Inventory Service")
 app.include_router(router)
 
-consumer = MessageConsumer("inventory_requests", handle_inventory_request)
+config = ConsumerConfig(
+    queue="inventory_requests",
+    handler=handle_inventory_request,
+    max_workers=5,
+    rate_limit=30,
+    retry_policy=FAST_RETRY,
+)
+consumer = MessageConsumer(config, service_name="inventory")
 consumer.start()
 
 
