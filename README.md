@@ -6,7 +6,7 @@
 - **Orchestrator Service** (الگوی Saga بر پایه Orchestration)
 - **Message Broker** (RabbitMQ برای ارتباط Async بین سرویس‌ها)
 - **Compensation / Rollback** (جبران‌سازی خودکار در صورت خطا)
-- سرویس‌های مستقل: Inventory (FastAPI)، Commerce (.NET 8)، Order (FastAPI)، Payment (FastAPI)
+- سرویس‌های مستقل: Inventory (FastAPI)، Commerce (.NET 8)، Order (FastAPI)، Payment (FastAPI)، Auth (FastAPI)، Notification (FastAPI)
 
 ---
 
@@ -17,7 +17,8 @@ User
   │
   ▼
 ┌─────────────────────────┐
-│      API Gateway        │  (:8000)  routing + rate limit + docs
+│      API Gateway        │  (:8000)  routing + rate limit + auth gRPC
+│  + Auth gRPC Middleware │
 └───────────┬─────────────┘
             │ HTTP POST /api/v1/orders
             ▼
@@ -27,14 +28,23 @@ User
             │ publish commands (RabbitMQ)
             ▼
       ┌──────────────┐
-      │   RabbitMQ   │  (queues: inventory/payment/order/commerce_requests)
+      │   RabbitMQ   │  (queues: inventory/payment/order/commerce/notification_requests)
       └──────┬───────┘
-   publish    │    publish responses → orchestrator_responses
-   ┌──────┴───────┬──────────┬──────────┐
-   ▼              ▼           ▼          ▼
+    publish    │    publish responses → orchestrator_responses
+    ┌──────┴───────┬──────────┬──────────┐
+    ▼              ▼           ▼          ▼
 Inventory    Payment       Order      Commerce
 (:8001)      (:8004)       (:8002)    (:5000)
-```
+
+┌─────────────────────────┐
+│   Auth Service          │  (:8005 REST, :50051 gRPC)
+│   JWT + Session Mgmt    │
+└─────────────────────────┘
+
+┌─────────────────────────┐
+│   Notification Service  │  (:8006 REST, :50052 gRPC)
+│   Event-driven Worker   │
+└─────────────────────────┘
 
 ---
 
@@ -55,7 +65,8 @@ docker compose up --build
 | Order | `8002` | سفارشات (FastAPI) |
 | Commerce | `5000` | بازرگانی (.NET 8) |
 | RabbitMQ | `5672` / `15672` | بروکر پیام / پنل مدیریت |
-| Redis | `6379` | Workflow state persistence |
+| Auth Service | `8005` / `50051` | JWT validation, session mgmt, login/logout (REST + gRPC) |
+| Notification Service | `8006` / `50052` | Event-driven notifications (REST + gRPC) |
 
 پنل مدیریت RabbitMQ: http://localhost:15672 (admin / admin123)
 
@@ -160,6 +171,8 @@ Orchestrator یک `workflow_id` تولید کرده و مراحل را **به ت
 | `http://localhost:8000/docs/commerce` | فقط بازرگانی |
 | `http://localhost:8000/docs/orders` | فقط سفارشات |
 | `http://localhost:8000/docs/orchestrator` | فقط ارکستریتور |
+| `http://localhost:8005/docs` | Auth Service |
+| `http://localhost:8006/docs` | Notification Service |
 
 ---
 
@@ -210,6 +223,7 @@ ERPDEMO/
 | `order_requests` | Orchestrator | Order Service |
 | `commerce_requests` | Orchestrator | Commerce Service |
 | `orchestrator_responses` | همه سرویس‌ها | Orchestrator |
+| `notification_events` | همه سرویس‌ها | Notification Service |
 
 ---
 
@@ -264,3 +278,36 @@ docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 \
 - RabbitMQ 3.12
 - Redis 7
 - Docker & Docker Compose
+
+---
+
+## سرویس‌های جدید
+
+### Auth Service (سرویس احراز هویت)
+
+سرویس Auth جایگزین JWT token validation و مدیریت session فعالیت می‌کند:
+
+- **ورود (Login)**: صادر کردن access token + refresh token با ایجاد session در Redis
+- **خروج (Logout)**: باطل کردن session فعال
+- **Logout از همه دستگاه‌ها**: افزایش token_version در Redis → همه token‌های قبلی بی‌اعتبار می‌شوند
+- **گره‌ای gRPC** (`VerifyToken`): بررسی امضای JWT + exp + token_version + session فعال بودن
+- **میان‌افزار Gateway**: هر درخواست HTTP از Gateway ابتدا از طریق gRPC به Auth Service بررسی می‌شود
+
+| پورت | نوع | توضیح |
+|------|-----|-------|
+| `8005` | REST | ورود، ثبت‌نام، بررسی توکن |
+| `50051` | gRPC | VerifyToken, Logout, RevokeAllSessions, GetUser |
+
+### Notification Service (سرویس نوتیفیکیشن)
+
+سرویس Notification یک worker event-driven است که از RabbitMQ پیام‌ها را مصرف می‌کند:
+
+- **صف**: `notification_events` — تمام سرویس‌ها می‌توانند پیام نوتیفیکیشن ارسال کنند
+- **کانال‌ها**: email, sms, push, in_app (mock)
+- **گره‌ای gRPC** (`SendNotification`): ارسال مستقیم نوتیفیکیشن از طریق gRPC
+- **استفاده از `core/messaging/notifier.py`**: `NotificationProducer` برای ارسال رویداد از هر سرویس دیگر
+
+| پورت | نوع | توضیح |
+|------|-----|-------|
+| `8006` | REST | ارسال نوتیفیکیشن، وضعیت، لیست |
+| `50052` | gRPC | SendNotification, GetNotificationStatus, ListNotifications |

@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package auth;
+
+service AuthService {
+  rpc VerifyToken(VerifyTokenRequest) returns (VerifyTokenResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc RevokeAllSessions(RevokeRequest) returns (RevokeResponse);
+  rpc GetUser(GetUserRequest) returns (GetUserResponse);
+}
+
+message VerifyTokenRequest {
+  string token = 1;
+}
+
+message VerifyTokenResponse {
+  bool valid = 1;
+  string user_id = 2;
+  string username = 3;
+  string email = 4;
+  repeated string roles = 5;
+  string session_id = 6;
+  int64 expires_at = 7;
+  string reason = 8;
+}
+
+message LogoutRequest {
+  string token = 1;
+}
+
+message LogoutResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message RevokeRequest {
+  string user_id = 1;
+}
+
+message RevokeResponse {
+  bool success = 1;
+  int32 sessions_revoked = 2;
+}
+
+message GetUserRequest {
+  string user_id = 1;
+}
+
+message GetUserResponse {
+  bool found = 1;
+  string user_id = 2;
+  string username = 3;
+  string email = 4;
+  bool is_active = 5;
+  repeated string roles = 6;
+}

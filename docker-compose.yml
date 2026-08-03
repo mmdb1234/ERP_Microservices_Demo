@@ -113,12 +113,47 @@ services:
       INVENTORY_URL: "http://inventory-service:8001"
       COMMERCE_URL: "http://commerce-service:5000"
       ORDERS_URL: "http://order-service:8002"
+      AUTH_SERVICE_HOST: "auth-service"
+      AUTH_SERVICE_PORT: "50051"
     depends_on:
       - orchestrator-service
       - inventory-service
       - commerce-service
       - order-service
       - payment-service
+      - auth-service
+      - notification-service
+    networks:
+      - erp-network
+
+  auth-service:
+    build: ./auth-service
+    ports:
+      - "8005:8005"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./core:/app/core
+    networks:
+      - erp-network
+
+  notification-service:
+    build: ./notification-service
+    ports:
+      - "8006:8006"
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ./core:/app/core
     networks:
       - erp-network
 

@@ -5,9 +5,12 @@ from fastapi.responses import Response
 from .docs import router as docs_router
 from .rate_limiter import RateLimiter
 from .service_registry import registry
+from .auth_middleware import auth_middleware
 
 app = FastAPI(title="ERP API Gateway")
 app.include_router(docs_router)
+
+app.middleware("http")(auth_middleware)
 
 rate_limiter = RateLimiter(
     requests_per_minute=int(os.getenv("RATE_LIMIT", "60"))
