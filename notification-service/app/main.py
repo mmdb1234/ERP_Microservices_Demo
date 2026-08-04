@@ -33,13 +33,15 @@ config = ConsumerConfig(
     retry_policy=FAST_RETRY,
 )
 consumer = MessageConsumer(config, service_name="notification")
-consumer.start()
 
 
 @app.get("/health")
 async def health():
     return {"status": "healthy", "service": "notification-service"}
 
+@app.on_event("startup")
+async def startup():
+    consumer.start()
 
 @app.on_event("startup")
 def startup():

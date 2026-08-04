@@ -21,6 +21,9 @@ SERVICE_MAP = {
     "commerce": os.getenv("COMMERCE_URL", "http://commerce-service:5000"),
     "orders": os.getenv("ORDERS_URL", "http://order-service:8002"),
     "orchestrator": os.getenv("ORCHESTRATOR_URL", "http://orchestrator-service:8003"),
+    "payment": os.getenv("PAYMENT_URL", "http://payment-service:8004"),
+    "auth": os.getenv("AUTH_URL", "http://auth-service:8005"),
+    "notifications": os.getenv("NOTIFICATION_URL", "http://notification-service:8006"),
 }
 
 for name, url in SERVICE_MAP.items():

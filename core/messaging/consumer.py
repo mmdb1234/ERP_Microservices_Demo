@@ -78,6 +78,7 @@ class MessageConsumer(BaseMessaging):
         self._last_process_time = 0.0
         self._consumer_tag: Optional[str] = None
         self._batch: list = []
+        self._consumer_thread: Optional[threading.Thread] = None
 
     def start(self) -> None:
         self.connect()
@@ -95,7 +96,13 @@ class MessageConsumer(BaseMessaging):
             self.config.queue, self.config.max_workers,
             self.config.batch_size, self.config.rate_limit,
         )
-        self._consume_loop()
+        self._consumer_thread = threading.Thread(
+        target=self._consume_loop,
+        daemon=True,
+        name=f"{self.config.queue}-consumer",
+    )
+
+        self._consumer_thread.start()
 
     def _consume_loop(self) -> None:
         try:
@@ -206,6 +213,8 @@ class MessageConsumer(BaseMessaging):
         )
 
     def stop(self) -> None:
+        if self._consumer_thread:
+            self._consumer_thread.join(timeout=5)
         self._running = False
         self._executor.shutdown(wait=True)
         if self._consumer_tag and self._channel:

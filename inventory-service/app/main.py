@@ -19,8 +19,10 @@ config = ConsumerConfig(
     retry_policy=FAST_RETRY,
 )
 consumer = MessageConsumer(config, service_name="inventory")
-consumer.start()
 
+@app.on_event("startup")
+async def startup():
+    consumer.start()
 
 @app.get("/health")
 async def root_health():

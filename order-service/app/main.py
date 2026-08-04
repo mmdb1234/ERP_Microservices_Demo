@@ -17,13 +17,15 @@ config = ConsumerConfig(
     rate_limit=30,
 )
 consumer = MessageConsumer(config, service_name="order")
-consumer.start()
 
 
 @app.get("/health")
 async def root_health():
     return {"status": "healthy"}
 
+@app.on_event("startup")
+async def startup():
+    consumer.start()
 
 @app.on_event("shutdown")
 def shutdown():
